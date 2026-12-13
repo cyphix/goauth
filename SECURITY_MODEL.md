@@ -2,7 +2,7 @@
 
 ## System overview
 Two Go libraries. Five apps vendor them as git submodules under `pkg/`, wired up through `replace` directives: **homelab, crm, mystica, healtho, worldbuilder**. Each app is a single Echo binary in a distroless container, and each runs next to Postgres and Redis (see each app's `compose.yml` or `docker-compose.yml`).
-- **goauth** is the authentication stack. It is the only library with a network surface. It serves username/password login (argon2id), WebAuthn passkeys, runtime-configurable OIDC (PKCE, state, nonce), server-side SCS sessions stored in Redis, an admin API, and the `@cyphix/auth-react` client package.
+- **goauth** is the authentication stack. It is the only library with a network surface. It serves username/password login (argon2id), WebAuthn passkeys, runtime-configurable OIDC (PKCE, state, nonce), server-side SCS sessions stored in Redis, and an admin API. Frontend clients live in the consuming apps (React apps install them from `cyphix/react-components`).
 - **gologg** is a thread-safe zerolog wrapper (`logg.go`). goauth logs through it, and so do the host apps.
 
 **Deployment** (user-confirmed): mixed. Some host apps are public on the internet over HTTPS and some are LAN-only. The consuming apps serve as deployment references, and no separate infrastructure repository exists. The compose files default `AUTH_COOKIE_SECURE=true`, require `AUTH_ORIGINS`, `AUTH_RP_ID` and `AUTH_PUBLIC_BASE_URL`, and default `REDIS_PASSWORD` to empty. Redis and Postgres sit on the compose network. Every app gates `DevAutoLogin` on `SERVER_ENV=development`.
@@ -21,7 +21,6 @@ Two Go libraries. Five apps vendor them as git submodules under `pkg/`, wired up
 | **goauth Passkeys** | `goauth/passkey.go` |
 | **goauth OIDC** | `goauth/oidc.go` |
 | **goauth Admin API** | `goauth/admin.go` |
-| **auth-react Client** | `goauth/web/auth-react/**` (client.ts, guard.ts, hooks.ts, types.ts) |
 | **SCS Redis session store** | `github.com/alexedwards/scs/goredisstore`, configured with the `goauth:session:` key prefix |
 | **gologg** | `gologg/logg.go` |
 
