@@ -10,8 +10,7 @@ filter.matchesAny(get(attributes, "path", ""), [
   `(?i)\.(?:bmp|gif|jpe?g|png|svg|tiff|pdf|exe|dll|so|dylib|woff2?)$`,
   `(?:^|/)node_modules(?:/.*)?$`,
   `(?:^|/)pnpm-lock\.yaml$`,
-  `(?:^|/)go\.sum$`,
-  `(?:^|/)web/auth-react/dist(?:/.*)?$`
+  `(?:^|/)go\.sum$`
 ])
 '''
 

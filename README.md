@@ -1,6 +1,7 @@
 # goauth
 
-Reusable authentication stack for Echo + React applications:
+Reusable authentication backend for Echo applications, independent of the
+frontend framework:
 
 - **Username + password** login (argon2id) with Redis-backed throttling
 - **Passkeys** (WebAuthn, discoverable credentials)
@@ -12,7 +13,10 @@ Reusable authentication stack for Echo + React applications:
 - **Init admin bootstrap** — first admin created from config when the users table is empty
 - **Dev auto-login** — opt-in, dev-only endpoint for frictionless manual testing
 
-The companion React package lives in [`web/auth-react`](web/auth-react).
+Frontends talk to it over the JSON endpoints below. React apps can install the
+client, TanStack hooks, route guards and auth UI from the
+[cyphix/react-components registry](https://github.com/cyphix/react-components)
+(see its `AUTH-COMPONENTS.md`).
 
 ## Dependencies
 
@@ -74,7 +78,7 @@ across all accounts, each within five minutes.
 
 **3. Mount it on Echo.** The session middleware must be global (it also
 performs the Origin CSRF check); routes mount under a group of your choice
-(`/auth` is what the React package expects by default):
+(`/auth` is the default base path of the react-components `auth-client`):
 
 ```go
 e := echo.New()
@@ -95,10 +99,18 @@ user := goauth.UserFromContext(ctx)   // in services / GraphQL resolvers
 ```
 
 The init admin is created on startup when the users table is empty. On the
-frontend, use [`@cyphix/auth-react`](web/auth-react) for the client, hooks and
-route guards, or call the endpoints below directly. Install the visual auth UI
-from the [cyphix/react-components registry](https://github.com/cyphix/react-components)
-(`auth-login-form`, `auth-profile-card`, `auth-passkeys-card`, `auth-users-card`).
+frontend, call the endpoints below directly, or in React install the
+`auth-client`, `auth-hooks` and `auth-guards` items and the auth UI
+(`auth-login-form`, `auth-profile-card`, `auth-passkeys-card`, `auth-users-card`)
+from the [cyphix/react-components registry](https://github.com/cyphix/react-components).
+
+Passkey endpoints come in `begin`/`finish` pairs: `begin` returns
+`{ "publicKey": ... }` (WebAuthn options as JSON); the browser decodes them,
+runs `navigator.credentials.get()` / `.create()` and POSTs the credential JSON to
+`finish` (`register/finish?name=` labels the new passkey). The browser's
+`PublicKeyCredential.parse*OptionsFromJSON` / `toJSON()` or
+[`@simplewebauthn/browser`](https://simplewebauthn.dev/docs/packages/browser)
+handle that encoding.
 
 ## Avatars
 
