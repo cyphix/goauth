@@ -294,8 +294,6 @@ func (a *Auth) rejectWhenOIDCRequired() error {
 // mapServiceError converts service-level errors into HTTP errors.
 func mapServiceError(err error) error {
 	switch {
-	case err == nil:
-		return nil
 	case IsInputError(err):
 		return echo.NewHTTPError(http.StatusBadRequest, err.Error())
 	case errors.Is(err, ErrConcurrentUpdate):
