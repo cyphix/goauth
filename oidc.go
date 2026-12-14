@@ -111,12 +111,10 @@ type oidcFlowState struct {
 	Next       string `json:"next"`
 }
 
-func randomToken() (string, error) {
+func randomToken() string {
 	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(buf), nil
+	rand.Read(buf)
+	return hex.EncodeToString(buf)
 }
 
 // safeNextPath only allows same-site absolute paths for post-login redirects.
@@ -148,14 +146,8 @@ func (a *Auth) handleOIDCStart(c echo.Context) error {
 		return a.oidcFailureRedirect(c, "provider_unavailable")
 	}
 
-	state, err := randomToken()
-	if err != nil {
-		return err
-	}
-	nonce, err := randomToken()
-	if err != nil {
-		return err
-	}
+	state := randomToken()
+	nonce := randomToken()
 	verifier := oauth2.GenerateVerifier()
 
 	flow := oidcFlowState{
