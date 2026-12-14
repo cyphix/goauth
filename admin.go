@@ -110,17 +110,19 @@ func (a *Auth) handleAdminUpdateUser(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid request body")
 	}
-	user, err := a.UpdateUser(id, UserPatch{
+	current := CurrentUser(c)
+	updatingSelf := current != nil && current.ID == id
+	user, err := a.updateUser(id, UserPatch{
 		Username: req.Username,
 		Email:    req.Email,
 		Role:     req.Role,
 		Disabled: req.Disabled,
 		Password: req.Password,
-	})
+	}, !updatingSelf)
 	if err != nil {
 		return mapServiceError(err)
 	}
-	if current := CurrentUser(c); current != nil && current.ID == id && !user.Disabled && user.SessionVersion == current.SessionVersion+1 {
+	if updatingSelf && !user.Disabled && user.SessionVersion == current.SessionVersion+1 {
 		if err := a.createSession(c, user); err != nil {
 			return err
 		}

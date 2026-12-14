@@ -56,17 +56,50 @@ func TestAdminPasswordResetRevokesSessions(t *testing.T) {
 	admin := env.adminClient()
 
 	newPassword := "bob-password-2"
+	var updated UserDTO
 	resp := env.doJSON(admin, http.MethodPatch, fmt.Sprintf("/auth/admin/users/%d", bob.ID), adminUpdateUserRequest{
 		Password: &newPassword,
-	}, nil)
+	}, &updated)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.True(t, updated.MustChangePassword)
 	resp = env.doJSON(client, http.MethodGet, "/auth/me", nil, nil)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 
 	fresh := env.client()
-	env.login(fresh, "bob", newPassword)
-	resp = env.doJSON(fresh, http.MethodGet, "/auth/me", nil, nil)
+	assert.True(t, env.login(fresh, "bob", newPassword).MustChangePassword)
+	var me UserDTO
+	resp = env.doJSON(fresh, http.MethodGet, "/auth/me", nil, &me)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.True(t, me.MustChangePassword)
+	var forbidden struct{ Code string }
+	resp = env.doJSON(fresh, http.MethodGet, "/protected", nil, &forbidden)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.Equal(t, PasswordChangeRequiredCode, forbidden.Code)
+
+	resp = env.doJSON(fresh, http.MethodPost, "/auth/password", changePasswordRequest{
+		CurrentPassword: newPassword, NewPassword: "bob-password-3",
+	}, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	resp = env.doJSON(fresh, http.MethodGet, "/auth/me", nil, &me)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.False(t, me.MustChangePassword)
+	resp = env.doJSON(fresh, http.MethodGet, "/protected", nil, nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestAdminSettingFirstPasswordRequiresPasswordChange(t *testing.T) {
+	env := newTestEnv(t, nil)
+	user, err := env.auth.CreateUser("passwordless", "", "", RoleUser)
+	require.NoError(t, err)
+	assert.False(t, user.HasPassword())
+	assert.False(t, user.MustChangePassword)
+
+	password := "initial-password"
+	user, err = env.auth.UpdateUser(user.ID, UserPatch{Password: &password})
+	require.NoError(t, err)
+	assert.True(t, user.HasPassword())
+	assert.True(t, user.MustChangePassword)
+	assert.True(t, env.login(env.client(), "passwordless", password).MustChangePassword)
 }
 
 func TestRoleChangeRevokesSessions(t *testing.T) {
@@ -131,6 +164,8 @@ func TestAdminSelfPasswordResetKeepsCurrentSession(t *testing.T) {
 	}, nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp = env.doJSON(clientX, http.MethodGet, "/auth/me", nil, nil)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	resp = env.doJSON(clientX, http.MethodGet, "/admin-only", nil, nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	resp = env.doJSON(clientY, http.MethodGet, "/auth/me", nil, nil)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)

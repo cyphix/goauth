@@ -291,8 +291,12 @@ type UserPatch struct {
 }
 
 // UpdateUser applies an admin patch, protecting the last active admin from
-// demotion or disabling.
+// demotion or disabling. Setting a password requires the user to replace it.
 func (a *Auth) UpdateUser(id uint, patch UserPatch) (*User, error) {
+	return a.updateUser(id, patch, true)
+}
+
+func (a *Auth) updateUser(id uint, patch UserPatch, requirePasswordChange bool) (*User, error) {
 	user, err := a.FindUserByID(id)
 	if err != nil {
 		return nil, err
@@ -332,6 +336,9 @@ func (a *Auth) UpdateUser(id uint, patch UserPatch) (*User, error) {
 			return nil, err
 		}
 		updates["password_hash"] = hash
+		if requirePasswordChange {
+			updates["must_change_password"] = true
+		}
 	}
 	bumpingSessionVersion := patch.Password != nil || (patch.Role != nil && *patch.Role != user.Role) || disabling
 	if bumpingSessionVersion {
