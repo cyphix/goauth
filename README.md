@@ -161,20 +161,22 @@ enforcement for cascading deletes (for example, `_foreign_keys=on`).
 | GET/PUT | `/admin/settings` | admin | OIDC mode (`disabled` / `optional` / `required`) |
 | POST | `/dev/login` | — | Dev-only session as the init admin (flag-gated) |
 
-## First-login password change
+## Required password change
 
-New users created through the admin API with a local password must replace that
-password before accessing routes protected by `RequireAuthenticated` or
-`RequireRole`. The init admin bootstrapped from configuration must also replace
+Users must replace a local password assigned by an administrator before accessing
+routes protected by `RequireAuthenticated` or `RequireRole`. This applies when
+an administrator creates a user or sets or resets another user's password. The
+Go `UpdateUser` admin API also requires replacement when setting a password.
+The init admin bootstrapped from configuration must also replace
 its password unless the host enabled `DevAutoLogin` at bootstrap. Clients
 can read `mustChangePassword` from the login response or `GET /auth/me`. Protected
 routes return HTTP 403 with code `PASSWORD_CHANGE_REQUIRED` while it is true.
 
 The session can still read `/me`, log out, or submit the current and replacement
 passwords to `POST /auth/password`. A successful change clears the requirement
-and renews the current session. Existing users, passwordless accounts, and users
-created directly through the Go `CreateUser` or `EnsureUser` methods do not acquire
-this requirement. When the host owns the auth schema via migrations, add
+and renews the current session. Passwordless accounts are unaffected unless an
+administrator assigns a password. The Go `CreateUser` and `EnsureUser` methods
+do not set this requirement. When the host owns the auth schema via migrations, add
 `auth_users.must_change_password BOOLEAN NOT NULL DEFAULT FALSE`.
 
 ## OIDC modes
