@@ -14,6 +14,9 @@ const (
 	sessionKeySessionVersion = "goauth_session_version"
 
 	echoCtxUserKey = "goauth_user"
+
+	// PasswordChangeRequiredCode identifies a session that cannot access protected routes yet.
+	PasswordChangeRequiredCode = "PASSWORD_CHANGE_REQUIRED"
 )
 
 type contextKey string
@@ -175,6 +178,10 @@ func (a *Auth) attachUser(c echo.Context, user *User) {
 // RequireAuthenticated rejects requests without a valid session (401) and
 // attaches the user to the request contexts.
 func (a *Auth) RequireAuthenticated() echo.MiddlewareFunc {
+	return a.requireSession(false)
+}
+
+func (a *Auth) requireSession(allowPendingPasswordChange bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			user, err := a.loadSessionUser(c)
@@ -183,6 +190,12 @@ func (a *Auth) RequireAuthenticated() echo.MiddlewareFunc {
 			}
 			if user == nil {
 				return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
+			}
+			if !allowPendingPasswordChange && user.MustChangePassword {
+				return echo.NewHTTPError(http.StatusForbidden, echo.Map{
+					"code":    PasswordChangeRequiredCode,
+					"message": "change your password to continue",
+				})
 			}
 			return next(c)
 		}
@@ -192,20 +205,15 @@ func (a *Auth) RequireAuthenticated() echo.MiddlewareFunc {
 // RequireRole rejects requests whose session user does not hold the role
 // (403), or is unauthenticated (401). Admins pass every role check.
 func (a *Auth) RequireRole(role Role) echo.MiddlewareFunc {
+	requireAuth := a.RequireAuthenticated()
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
-		return func(c echo.Context) error {
-			user, err := a.loadSessionUser(c)
-			if err != nil {
-				return err
-			}
-			if user == nil {
-				return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
-			}
+		return requireAuth(func(c echo.Context) error {
+			user := CurrentUser(c)
 			if user.Role != role && user.Role != RoleAdmin {
 				return echo.NewHTTPError(http.StatusForbidden, "insufficient role")
 			}
 			return next(c)
-		}
+		})
 	}
 }
 

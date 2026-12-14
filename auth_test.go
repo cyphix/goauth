@@ -13,12 +13,13 @@ import (
 )
 
 func TestInitAdminBootstrap(t *testing.T) {
-	env := newTestEnv(t, nil)
+	env := newTestEnvWithInitAdmin(t, nil, true)
 
 	admin, err := env.auth.FindUserByUsername("admin")
 	require.NoError(t, err)
 	assert.Equal(t, RoleAdmin, admin.Role)
 	assert.True(t, admin.HasPassword())
+	assert.True(t, admin.MustChangePassword)
 
 	// Re-running New against the same DB must not create a second admin.
 	cfg := env.auth.cfg
@@ -28,6 +29,67 @@ func TestInitAdminBootstrap(t *testing.T) {
 	require.NoError(t, err)
 	_, err = env.auth.FindUserByUsername("other-admin")
 	assert.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestFirstLoginPasswordChange(t *testing.T) {
+	env := newTestEnvWithInitAdmin(t, nil, true)
+	client := env.client()
+	assert.True(t, env.login(client, "admin", "admin-password-1").MustChangePassword)
+
+	var me UserDTO
+	resp := env.doJSON(client, http.MethodGet, "/auth/me", nil, &me)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.True(t, me.MustChangePassword)
+	for _, path := range []string{"/protected", "/admin-only", "/auth/admin/users"} {
+		var body struct{ Code string }
+		resp := env.doJSON(client, http.MethodGet, path, nil, &body)
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, path)
+		assert.Equal(t, "PASSWORD_CHANGE_REQUIRED", body.Code, path)
+	}
+
+	resp = env.doJSON(client, http.MethodPost, "/auth/logout", nil, nil)
+	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
+	resp = env.doJSON(client, http.MethodPost, "/auth/password", changePasswordRequest{}, nil)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	assert.True(t, env.login(client, "admin", "admin-password-1").MustChangePassword)
+	resp = env.doJSON(client, http.MethodPost, "/auth/password", changePasswordRequest{
+		CurrentPassword: "admin-password-1", NewPassword: "admin-password-1",
+	}, nil)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	resp = env.doJSON(client, http.MethodGet, "/admin-only", nil, nil)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	resp = env.doJSON(client, http.MethodPost, "/auth/password", changePasswordRequest{
+		CurrentPassword: "admin-password-1", NewPassword: "admin-password-2",
+	}, nil)
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	resp = env.doJSON(client, http.MethodGet, "/auth/me", nil, &me)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.False(t, me.MustChangePassword)
+	resp = env.doJSON(client, http.MethodGet, "/admin-only", nil, nil)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.False(t, env.login(env.client(), "admin", "admin-password-2").MustChangePassword)
+}
+
+func TestAdminCreatedUserRequiresPasswordChangeOnlyWithLocalPassword(t *testing.T) {
+	env := newTestEnv(t, nil)
+	admin := env.adminClient()
+
+	var created UserDTO
+	resp := env.doJSON(admin, http.MethodPost, "/auth/admin/users", adminCreateUserRequest{
+		Username: "new-user", Password: "initial-password",
+	}, &created)
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.True(t, created.MustChangePassword)
+	assert.True(t, env.login(env.client(), "new-user", "initial-password").MustChangePassword)
+
+	resp = env.doJSON(admin, http.MethodPost, "/auth/admin/users", adminCreateUserRequest{
+		Username: "passwordless",
+	}, &created)
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	assert.False(t, created.HasPassword)
+	assert.False(t, created.MustChangePassword)
 }
 
 func TestPasswordLoginLogoutMe(t *testing.T) {
@@ -494,6 +556,20 @@ func TestDevAutoLogin(t *testing.T) {
 	assert.Equal(t, RoleAdmin, user.Role)
 
 	resp = env.doJSON(client, http.MethodGet, "/auth/me", nil, nil)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+func TestDevAutoLoginWithBootstrappedAdmin(t *testing.T) {
+	env := newTestEnvWithInitAdmin(t, func(cfg *Config) { cfg.DevAutoLogin = true }, true)
+	client := env.client()
+
+	var user UserDTO
+	resp := env.doJSON(client, http.MethodPost, "/auth/dev/login", nil, &user)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "admin", user.Username)
+	assert.False(t, user.MustChangePassword)
+
+	resp = env.doJSON(client, http.MethodGet, "/auth/admin/users", nil, nil)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 

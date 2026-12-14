@@ -26,7 +26,8 @@ Two Go libraries. Five apps vendor them as git submodules under `pkg/`, wired up
 
 ## Entry points and who can reach them
 - Unauthenticated: `GET /auth/config`, `POST /auth/login`, `POST /auth/passkey/login/{begin,finish}`, `GET /auth/oidc/:id/start`, `GET /auth/oidc/callback`, `GET /auth/me`, `POST /auth/logout`.
-- Authenticated users: `PATCH /auth/me`, `POST /auth/password`, passkey registration, list and delete.
+- Valid session, including users pending a password change: `POST /auth/password`.
+- Authenticated users not pending a password change: `PATCH /auth/me`, passkey registration, list and delete.
 - Admins: `/auth/admin/users*`, `/auth/admin/oidc*`, `/auth/admin/settings`.
 - Dev only: `POST /auth/dev/login`, registered only when `Config.DevAutoLogin` is set.
 - gologg has no network entry points. Its inputs come from host configuration and from the data passed through them.
@@ -52,6 +53,7 @@ Admins are trusted to run the admin API. They were not listed as an attacker.
 - The session token is renewed on login (`createSession` → `RenewToken`), and logout destroys the session.
 - Disabled users are rejected on every session load. The last active admin cannot be disabled or demoted (`isLastActiveAdmin`).
 - Password change, admin password reset, role change and disabling bump `User.SessionVersion`; sessions record the version at login and are rejected in `loadSessionUser` once stale. A self-service password change renews the current session.
+- New admin-provisioned local accounts and the configured init admin cannot use routes guarded by `RequireAuthenticated` or `RequireRole` until they replace their initial password. The init admin is exempt if the host enabled the development-only `DevAutoLogin` flag at bootstrap. The protected routes return HTTP 403 with code `PASSWORD_CHANGE_REQUIRED`; changing the password requires verifying the current password and choosing a different one. The password hash, pending flag, and session version are updated together.
 - OIDC-linked accounts without a local password cannot self-create one; an administrator must set it.
 - Login throttle: three Redis counters with a 5-minute window — 10 attempts per account + client IP, 30 per account across IPs, and 100 per client IP across accounts. Keys use `Config.ClientIP`, which defaults to the TCP peer address; X-Forwarded-For / X-Real-IP are ignored unless a trusted extractor is configured.
 - OIDC: state, nonce and PKCE S256 checks, ID-token verification bound to the ClientID, `email_verified` required before an email is adopted, and `safeNextPath` blocks `//` and absolute URLs. Auto-provisioning is off unless enabled per provider.

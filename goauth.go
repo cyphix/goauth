@@ -207,7 +207,7 @@ func (a *Auth) bootstrapInitAdmin() error {
 			Msg("users already exist; skipping init admin bootstrap")
 		return nil
 	}
-	user, err := a.CreateUser(a.cfg.InitAdminUsername, a.cfg.InitAdminPassword, "", RoleAdmin)
+	user, err := a.createUser(a.cfg.InitAdminUsername, a.cfg.InitAdminPassword, "", RoleAdmin, !a.cfg.DevAutoLogin)
 	if err != nil {
 		return err
 	}
