@@ -11,30 +11,32 @@ import (
 
 // UserDTO is the JSON shape of a user returned by the API.
 type UserDTO struct {
-	ID           uint      `json:"id"`
-	Username     string    `json:"username"`
-	Email        *string   `json:"email"`
-	Role         Role      `json:"role"`
-	Disabled     bool      `json:"disabled"`
-	HasPassword  bool      `json:"hasPassword"`
-	PasskeyCount int       `json:"passkeyCount"`
-	OIDCLinked   bool      `json:"oidcLinked"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
+	ID                 uint      `json:"id"`
+	Username           string    `json:"username"`
+	Email              *string   `json:"email"`
+	Role               Role      `json:"role"`
+	Disabled           bool      `json:"disabled"`
+	HasPassword        bool      `json:"hasPassword"`
+	MustChangePassword bool      `json:"mustChangePassword"`
+	PasskeyCount       int       `json:"passkeyCount"`
+	OIDCLinked         bool      `json:"oidcLinked"`
+	CreatedAt          time.Time `json:"createdAt"`
+	UpdatedAt          time.Time `json:"updatedAt"`
 }
 
 func toUserDTO(u *User) UserDTO {
 	return UserDTO{
-		ID:           u.ID,
-		Username:     u.Username,
-		Email:        u.Email,
-		Role:         u.Role,
-		Disabled:     u.Disabled,
-		HasPassword:  u.HasPassword(),
-		PasskeyCount: len(u.Credentials),
-		OIDCLinked:   u.OIDCSub != nil,
-		CreatedAt:    u.CreatedAt,
-		UpdatedAt:    u.UpdatedAt,
+		ID:                 u.ID,
+		Username:           u.Username,
+		Email:              u.Email,
+		Role:               u.Role,
+		Disabled:           u.Disabled,
+		HasPassword:        u.HasPassword(),
+		MustChangePassword: u.MustChangePassword,
+		PasskeyCount:       len(u.Credentials),
+		OIDCLinked:         u.OIDCSub != nil,
+		CreatedAt:          u.CreatedAt,
+		UpdatedAt:          u.UpdatedAt,
 	}
 }
 
@@ -62,7 +64,7 @@ func (a *Auth) RegisterRoutes(g *echo.Group) {
 
 	authed := g.Group("", a.RequireAuthenticated())
 	authed.PATCH("/me", a.handleUpdateProfile)
-	authed.POST("/password", a.handleChangePassword)
+	g.POST("/password", a.handleChangePassword, a.requireSession(true))
 
 	a.registerPasskeyRoutes(g, authed)
 	a.registerOIDCRoutes(g)
@@ -236,6 +238,7 @@ func (a *Auth) handleChangePassword(c echo.Context) error {
 	}
 	renewed := *user
 	renewed.SessionVersion++
+	renewed.MustChangePassword = false
 	if err := a.createSession(c, &renewed); err != nil {
 		return err
 	}

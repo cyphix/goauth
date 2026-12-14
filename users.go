@@ -58,6 +58,10 @@ func hashPassword(password string) (string, error) {
 // CreateUser creates a new local user. Password and email may be empty for
 // accounts that only log in via passkey or OIDC.
 func (a *Auth) CreateUser(username, password, email string, role Role) (*User, error) {
+	return a.createUser(username, password, email, role, false)
+}
+
+func (a *Auth) createUser(username, password, email string, role Role, mustChangePassword bool) (*User, error) {
 	username = NormalizeUsername(username)
 	if err := validateUsername(username); err != nil {
 		return nil, err
@@ -94,6 +98,7 @@ func (a *Auth) CreateUser(username, password, email string, role Role) (*User, e
 			return nil, err
 		}
 		user.PasswordHash = &hash
+		user.MustChangePassword = mustChangePassword
 	}
 	if err := a.db.Create(user).Error; err != nil {
 		return nil, err
@@ -209,8 +214,9 @@ func (a *Auth) setPasswordIfVersion(userID uint, version int, password string) e
 		return err
 	}
 	res := a.db.Model(&User{}).Where("id = ? AND session_version = ?", userID, version).Updates(map[string]any{
-		"password_hash":   hash,
-		"session_version": gorm.Expr("session_version + 1"),
+		"password_hash":        hash,
+		"must_change_password": false,
+		"session_version":      gorm.Expr("session_version + 1"),
 	})
 	if res.Error != nil {
 		return res.Error
@@ -244,6 +250,9 @@ func (a *Auth) changePassword(user *User, currentPassword, newPassword string) e
 	}
 	if !match {
 		return ErrInvalidCredentials
+	}
+	if currentPassword == newPassword {
+		return ErrInvalidInput("new password must differ from current password")
 	}
 	return a.setPasswordIfVersion(user.ID, user.SessionVersion, newPassword)
 }

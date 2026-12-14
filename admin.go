@@ -86,7 +86,7 @@ func (a *Auth) handleAdminCreateUser(c echo.Context) error {
 	if req.Role == "" {
 		req.Role = RoleUser
 	}
-	user, err := a.CreateUser(req.Username, req.Password, req.Email, req.Role)
+	user, err := a.createUser(req.Username, req.Password, req.Email, req.Role, true)
 	if err != nil {
 		return mapServiceError(err)
 	}

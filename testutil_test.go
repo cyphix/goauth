@@ -85,6 +85,11 @@ type testEnv struct {
 // via a second pass because PublicBaseURL depends on the listener.
 func newTestEnv(t *testing.T, mutate func(*Config)) *testEnv {
 	t.Helper()
+	return newTestEnvWithInitAdmin(t, mutate, false)
+}
+
+func newTestEnvWithInitAdmin(t *testing.T, mutate func(*Config), bootstrap bool) *testEnv {
+	t.Helper()
 
 	db := newTestDB(t)
 	rdb := newTestRedis(t)
@@ -101,14 +106,16 @@ func newTestEnv(t *testing.T, mutate func(*Config)) *testEnv {
 	t.Cleanup(server.Close)
 
 	cfg := Config{
-		DB:                db,
-		Redis:             rdb,
-		RPDisplayName:     "goauth test",
-		RPID:              "localhost",
-		Origins:           []string{server.URL},
-		PublicBaseURL:     server.URL,
-		InitAdminUsername: "admin",
-		InitAdminPassword: "admin-password-1",
+		DB:            db,
+		Redis:         rdb,
+		RPDisplayName: "goauth test",
+		RPID:          "localhost",
+		Origins:       []string{server.URL},
+		PublicBaseURL: server.URL,
+	}
+	if bootstrap {
+		cfg.InitAdminUsername = "admin"
+		cfg.InitAdminPassword = "admin-password-1"
 	}
 	if mutate != nil {
 		mutate(&cfg)
@@ -116,6 +123,10 @@ func newTestEnv(t *testing.T, mutate func(*Config)) *testEnv {
 
 	a, err := New(cfg)
 	require.NoError(t, err)
+	if !bootstrap {
+		_, err := a.CreateUser("admin", "admin-password-1", "", RoleAdmin)
+		require.NoError(t, err)
+	}
 
 	e.Use(a.SessionMiddleware())
 	a.RegisterRoutes(e.Group("/auth"))
