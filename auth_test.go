@@ -559,6 +559,20 @@ func TestDevAutoLogin(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
+func TestDevAutoLoginWithBootstrappedAdmin(t *testing.T) {
+	env := newTestEnvWithInitAdmin(t, func(cfg *Config) { cfg.DevAutoLogin = true }, true)
+	client := env.client()
+
+	var user UserDTO
+	resp := env.doJSON(client, http.MethodPost, "/auth/dev/login", nil, &user)
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "admin", user.Username)
+	assert.False(t, user.MustChangePassword)
+
+	resp = env.doJSON(client, http.MethodGet, "/auth/admin/users", nil, nil)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
 func TestDevLoginRouteAbsentByDefault(t *testing.T) {
 	env := newTestEnv(t, nil)
 	client := env.client()

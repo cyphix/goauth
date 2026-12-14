@@ -163,9 +163,10 @@ enforcement for cascading deletes (for example, `_foreign_keys=on`).
 
 ## First-login password change
 
-New users created through the admin API with a local password, and the init
-admin bootstrapped from configuration, must replace that password before
-accessing routes protected by `RequireAuthenticated` or `RequireRole`. Clients
+New users created through the admin API with a local password must replace that
+password before accessing routes protected by `RequireAuthenticated` or
+`RequireRole`. The init admin bootstrapped from configuration must also replace
+its password unless the host enabled `DevAutoLogin` at bootstrap. Clients
 can read `mustChangePassword` from the login response or `GET /auth/me`. Protected
 routes return HTTP 403 with code `PASSWORD_CHANGE_REQUIRED` while it is true.
 
