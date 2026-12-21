@@ -59,8 +59,23 @@ func paramID(c echo.Context) (uint, error) {
 
 // --- Users ---
 
+type adminUserPage struct {
+	Nodes []UserDTO `json:"nodes"`
+	Total int64     `json:"total"`
+}
+
 func (a *Auth) handleAdminListUsers(c echo.Context) error {
-	users, err := a.ListUsers()
+	page, pageSize := 1, 25
+	for key, value := range map[string]*int{"page": &page, "pageSize": &pageSize} {
+		if c.QueryParams().Has(key) {
+			n, err := strconv.Atoi(c.QueryParam(key))
+			if err != nil || n < 1 || (key == "pageSize" && n > 100) {
+				return echo.NewHTTPError(http.StatusBadRequest, "invalid user page or page size")
+			}
+			*value = n
+		}
+	}
+	users, total, err := a.ListUsers(c.Request().Context(), page, pageSize)
 	if err != nil {
 		return err
 	}
@@ -68,7 +83,7 @@ func (a *Auth) handleAdminListUsers(c echo.Context) error {
 	for i := range users {
 		dtos = append(dtos, toUserDTO(&users[i]))
 	}
-	return c.JSON(http.StatusOK, dtos)
+	return c.JSON(http.StatusOK, adminUserPage{Nodes: dtos, Total: total})
 }
 
 type adminCreateUserRequest struct {

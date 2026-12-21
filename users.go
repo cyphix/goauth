@@ -1,6 +1,7 @@
 package goauth
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/mail"
@@ -159,11 +160,22 @@ func (a *Auth) FindUserByIdentifier(identifier string) (*User, error) {
 	return &user, nil
 }
 
-// ListUsers returns all users ordered by username.
-func (a *Auth) ListUsers() ([]User, error) {
-	var users []User
-	err := a.db.Preload("Credentials").Order("username asc").Find(&users).Error
-	return users, err
+// ListUsers returns a page of users ordered by username and the total count.
+func (a *Auth) ListUsers(ctx context.Context, page, pageSize int) ([]User, int64, error) {
+	if page < 1 || pageSize < 1 || pageSize > 100 {
+		return nil, 0, ErrInvalidInput("invalid user page or page size")
+	}
+	q := a.db.WithContext(ctx).Model(&User{})
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	users := []User{}
+	if total == 0 || int64(page-1) > (total-1)/int64(pageSize) {
+		return users, total, nil
+	}
+	err := q.Preload("Credentials").Order("username asc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&users).Error
+	return users, total, err
 }
 
 // Authenticate verifies identifier+password and returns the user. The

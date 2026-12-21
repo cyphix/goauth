@@ -26,10 +26,11 @@ func TestAdminUserCRUD(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 
 	// List includes both users.
-	var users []UserDTO
+	var users adminUserPage
 	resp = env.doJSON(admin, http.MethodGet, "/auth/admin/users", nil, &users)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Len(t, users, 2)
+	assert.Len(t, users.Nodes, 2)
+	assert.EqualValues(t, 2, users.Total)
 
 	// Promote + password reset.
 	role := RoleAdmin
@@ -45,6 +46,35 @@ func TestAdminUserCRUD(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, resp.StatusCode)
 	resp = env.doJSON(env.client(), http.MethodPost, "/auth/login", loginRequest{Username: "dave", Password: "dave-password-2"}, nil)
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+}
+
+func TestAdminUsersPage(t *testing.T) {
+	env := newTestEnv(t, nil)
+	admin := env.adminClient()
+	for _, name := range []string{"zoe", "bob"} {
+		_, err := env.auth.CreateUser(name, "", "", RoleUser)
+		require.NoError(t, err)
+	}
+
+	for _, tc := range []struct {
+		page int
+		want []string
+	}{{1, []string{"admin", "bob"}}, {2, []string{"zoe"}}, {3, []string{}}} {
+		var result adminUserPage
+		resp := env.doJSON(admin, http.MethodGet, fmt.Sprintf("/auth/admin/users?page=%d&pageSize=2", tc.page), nil, &result)
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		assert.EqualValues(t, 3, result.Total)
+		require.NotNil(t, result.Nodes)
+		names := make([]string, 0, len(result.Nodes))
+		for _, row := range result.Nodes {
+			names = append(names, row.Username)
+		}
+		assert.Equal(t, tc.want, names)
+	}
+	for _, query := range []string{"page=0", "page=", "page=x", "pageSize=0", "pageSize=101"} {
+		resp := env.doJSON(admin, http.MethodGet, "/auth/admin/users?"+query, nil, nil)
+		assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	}
 }
 
 func TestAdminPasswordResetRevokesSessions(t *testing.T) {
