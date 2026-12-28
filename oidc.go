@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/labstack/echo/v4"
 	"golang.org/x/oauth2"
+	"gorm.io/gorm"
 )
 
 const sessionKeyOIDCFlow = "goauth_oidc_flow"
@@ -233,8 +235,12 @@ func (a *Auth) handleOIDCCallback(c echo.Context) error {
 	}
 	user, err := a.resolveOIDCUser(&client.row, claims.Sub, claims.PreferredUsername, claims.Name, email)
 	if err != nil {
-		a.logger.Warn().Err(err).Str("sub", claims.Sub).Msg("oidc user resolution failed")
-		return a.oidcFailureRedirect(c, "not_provisioned")
+		if IsInputError(err) {
+			a.logger.Warn().Err(err).Str("sub", claims.Sub).Msg("oidc user resolution failed")
+			return a.oidcFailureRedirect(c, "not_provisioned")
+		}
+		a.logger.Error().Err(err).Str("sub", claims.Sub).Msg("oidc user resolution failed")
+		return a.oidcFailureRedirect(c, "server_error")
 	}
 	if user.Disabled {
 		return a.oidcFailureRedirect(c, "account_disabled")
@@ -262,6 +268,11 @@ func (a *Auth) resolveOIDCUser(provider *OIDCProvider, sub, preferredUsername, n
 	err := a.db.Where("oidc_provider_id = ? AND oidc_sub = ?", provider.ID, sub).First(&user).Error
 	if err == nil {
 		return &user, nil
+	}
+	// Only a missing link may provision an account. Any other failure would
+	// give an existing user a second one.
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
 	}
 	if !provider.AutoProvision {
 		return nil, ErrInvalidInput("account is not provisioned for this provider")

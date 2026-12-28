@@ -9,6 +9,21 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
+// maxBodySize limits request bodies on goauth routes, which only take small
+// JSON documents. Avatar uploads are mounted separately with their own limit.
+const maxBodySize = 64 << 10
+
+func limitBody(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c echo.Context) error {
+		req := c.Request()
+		if req.ContentLength > maxBodySize {
+			return echo.ErrStatusRequestEntityTooLarge
+		}
+		req.Body = http.MaxBytesReader(c.Response(), req.Body, maxBodySize)
+		return next(c)
+	}
+}
+
 // UserDTO is the JSON shape of a user returned by the API.
 type UserDTO struct {
 	ID                 uint      `json:"id"`
@@ -57,6 +72,7 @@ type authConfigDTO struct {
 // prefix must match Config.MountPath (default "/auth"). SessionMiddleware
 // must already be applied (globally or on the group).
 func (a *Auth) RegisterRoutes(g *echo.Group) {
+	g = g.Group("", limitBody)
 	g.GET("/config", a.handleConfig)
 	g.POST("/login", a.handleLogin)
 	g.POST("/logout", a.handleLogout)

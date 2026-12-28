@@ -1,12 +1,16 @@
 package goauth
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // setupOIDC creates an enabled provider pointing at the mock server and
@@ -82,6 +86,41 @@ func TestOIDCLoginAutoProvision(t *testing.T) {
 	var me3 UserDTO
 	env.doJSON(client3, http.MethodGet, "/auth/me", nil, &me3)
 	assert.Equal(t, "mockuser-2", me3.Username)
+}
+
+func TestOIDCLookupFailureDoesNotProvisionDuplicate(t *testing.T) {
+	env := newTestEnv(t, nil)
+	mock := newMockOIDCServer(t)
+	providerID := setupOIDC(t, env, mock, OIDCModeOptional, true)
+	followOIDCFlow(t, env, env.client(), providerID)
+
+	// Fail only the next lookup by identity, like a dropped database connection.
+	failed := false
+	require.NoError(t, env.auth.db.Callback().Query().Before("gorm:query").Register("fail_oidc_lookup", func(tx *gorm.DB) {
+		where, ok := tx.Statement.Clauses["WHERE"].Expression.(clause.Where)
+		if !ok || failed {
+			return
+		}
+		for _, condition := range where.Exprs {
+			if expr, ok := condition.(clause.Expr); ok && strings.Contains(expr.SQL, "oidc_sub") {
+				failed = true
+				_ = tx.AddError(errors.New("connection reset"))
+			}
+		}
+	}))
+	resp := followOIDCFlow(t, env, env.client(), providerID)
+	require.True(t, failed)
+	assert.Equal(t, "/login", resp.Request.URL.Path)
+	assert.Equal(t, "server_error", resp.Request.URL.Query().Get("error"))
+
+	client := env.client()
+	followOIDCFlow(t, env, client, providerID)
+	var me UserDTO
+	env.doJSON(client, http.MethodGet, "/auth/me", nil, &me)
+	assert.Equal(t, "mockuser", me.Username)
+	var linked int64
+	require.NoError(t, env.auth.db.Model(&User{}).Where("oidc_provider_id = ?", providerID).Count(&linked).Error)
+	assert.EqualValues(t, 1, linked)
 }
 
 func TestOIDCLoginWithoutAutoProvision(t *testing.T) {

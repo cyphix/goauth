@@ -3,7 +3,9 @@ package goauth
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -516,6 +518,27 @@ func TestOriginCheckCSRFWithMissingOrigin(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRequestBodyLimit(t *testing.T) {
+	env := newTestEnv(t, nil)
+	for _, path := range []string{"/auth/login", "/auth/passkey/login/finish"} {
+		oversized := loginRequest{Username: "admin", Password: strings.Repeat("x", 64<<10)}
+		resp := env.doJSON(env.client(), http.MethodPost, path, oversized, nil)
+		assert.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode, path)
+	}
+
+	// Without a declared length, reading stops at the limit.
+	body := strings.NewReader(`{"password":"` + strings.Repeat("x", 1<<20) + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/auth/login", io.NopCloser(body))
+	req.ContentLength = -1
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	env.echo.ServeHTTP(recorder, req)
+	assert.Equal(t, http.StatusBadRequest, recorder.Code)
+	assert.Greater(t, body.Len(), 1<<19, "the rest of the body stays unread")
+
+	env.login(env.client(), "admin", "admin-password-1")
 }
 
 func TestLoginRequiresJSONContentType(t *testing.T) {
