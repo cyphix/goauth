@@ -161,6 +161,12 @@ enforcement for cascading deletes (for example, `_foreign_keys=on`).
 | GET/PUT | `/admin/settings` | admin | OIDC mode (`disabled` / `optional` / `required`) |
 | POST | `/dev/login` | — | Dev-only session as the init admin (flag-gated) |
 
+Request bodies on these routes are limited to 64 KB. Avatar routes have their own
+limit (`Config.MaxAvatarBytes`).
+
+A failed OIDC login redirects to `/login?error=<code>`. `not_provisioned` means the
+account may not sign in. `server_error` means the lookup failed, so the user can try again.
+
 ## Required password change
 
 Users must replace a local password assigned by an administrator before accessing
