@@ -1,0 +1,58 @@
+name: Go lint
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  golangci-lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          path: goauth
+          persist-credentials: false
+
+      - name: Check out the gologg sibling required by go.mod
+        run: |
+          git init gologg
+          git -C gologg fetch --depth 1 https://github.com/cyphix/gologg.git refs/tags/v0.2.0
+          git -C gologg checkout --detach FETCH_HEAD
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: goauth/go.mod
+          cache-dependency-path: goauth/go.sum
+
+      - name: Resolve lint base
+        id: lint-base
+        working-directory: goauth
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            base=$(git merge-base "$PR_BASE" HEAD)
+          elif [ "$PUSH_BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            base=$(git hash-object -w -t tree /dev/null)
+          else
+            base=$(git rev-parse --verify "$PUSH_BEFORE^{commit}")
+          fi
+          echo "rev=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v10
+        with:
+          working-directory: goauth
+          version-file: .golangci-lint-version
+          args: --new-from-rev=${{ steps.lint-base.outputs.rev }}
